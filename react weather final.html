@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Weather App (single-file)</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:linear-gradient(135deg,#e0f7ff,#dfe7ff);margin:0;padding:20px}
+    .card{max-width:420px;margin:40px auto;background:#fff;border-radius:12px;padding:20px;box-shadow:0 6px 20px rgba(0,0,0,.12)}
+    h1{margin:0 0 12px;font-size:22px;color:#064e9b;text-align:center}
+    .row{display:flex;gap:8px;justify-content:center;margin-bottom:12px}
+    input[type="text"]{flex:1;padding:10px;border:1px solid #cce0ff;border-radius:8px;font-size:15px}
+    button{padding:10px 14px;border:none;background:#064e9b;color:#fff;border-radius:8px;cursor:pointer}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    .result{margin-top:14px;background:#f7fbff;padding:12px;border-radius:8px;text-align:center}
+    .error{color:#b00020;text-align:center;margin-top:8px}
+    .small{font-size:13px;color:#555;text-align:center;margin-top:10px}
+    label{font-size:13px}
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h1>🌦 Weather App (single file)</h1>
+
+    <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:8px">
+      <input id="cityInput" type="text" placeholder="Enter city (e.g. Chennai)" />
+      <button id="getBtn">Get</button>
+    </div>
+
+    <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:8px">
+      <label><input id="mockToggle" type="checkbox" /> Use mock data (no API key)</label>
+    </div>
+
+    <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:6px">
+      <input id="apiKeyInput" type="text" placeholder="OpenWeatherMap API key (optional)" style="width:100%" />
+    </div>
+
+    <div id="outputArea"></div>
+
+    <p class="small">
+      If you want live data, get a free API key from openweathermap.org and paste it above.
+    </p>
+  </div>
+
+<script>
+(function(){
+  const cityInput = document.getElementById('cityInput');
+  const getBtn = document.getElementById('getBtn');
+  const outputArea = document.getElementById('outputArea');
+  const apiKeyInput = document.getElementById('apiKeyInput');
+  const mockToggle = document.getElementById('mockToggle');
+
+  function showLoading() {
+    outputArea.innerHTML = '<div class="result">Loading…</div>';
+    getBtn.disabled = true;
+  }
+  function showError(msg){
+    outputArea.innerHTML = '<div class="error">'+escapeHtml(msg)+'</div>';
+    getBtn.disabled = false;
+  }
+  function showResult(city, temp, humidity, condition) {
+    outputArea.innerHTML = `
+      <div class="result">
+        <h2 style="margin:6px 0">${escapeHtml(city)}</h2>
+        <p style="margin:6px 0">🌡 Temperature: <strong>${temp} °C</strong></p>
+        <p style="margin:6px 0">💧 Humidity: <strong>${humidity}%</strong></p>
+        <p style="margin:6px 0">🌥 Condition: <strong>${escapeHtml(condition)}</strong></p>
+      </div>`;
+    getBtn.disabled = false;
+  }
+
+  // Simple escaping to avoid HTML injection when showing user text
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+  // Mock data for offline testing
+  function getMockData(city) {
+    const name = city.trim() || 'Demo City';
+    const variants = [
+      {temp: 30.5, humidity: 74, cond: 'Clear'},
+      {temp: 18.2, humidity: 67, cond: 'Cloudy'},
+      {temp: 25.0, humidity: 82, cond: 'Rainy'},
+      {temp: 12.4, humidity: 55, cond: 'Snow'}
+    ];
+    const pick = variants[Math.floor(Math.abs(hashCode(name)) % variants.length)];
+    return { name, temp: pick.temp, humidity: pick.humidity, condition: pick.cond };
+  }
+
+  // simple hash to vary mock result by city name
+  function hashCode(str){
+    let h=0; for(let i=0;i<str.length;i++){ h=(h<<5)-h+str.charCodeAt(i)|0 } return h;
+  }
+
+  async function fetchWeather(city){
+    if(mockToggle.checked){
+      // Use mock data
+      const d = getMockData(city);
+      // simulate delay
+      await new Promise(r=>setTimeout(r,450));
+      showResult(d.name, d.temp, d.humidity, d.condition);
+      return;
+    }
+
+    const apiKey = apiKeyInput.value.trim();
+    if(!apiKey){
+      showError('No API key provided. Either enable mock data or paste your OpenWeatherMap API key.');
+      return;
+    }
+
+    try{
+      showLoading();
+      // call OpenWeatherMap current weather API (metric units)
+      const url = `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&appid=${encodeURIComponent(apiKey)}&units=metric`;
+      const resp = await fetch(url);
+      if(!resp.ok){
+        if(resp.status === 401) throw new Error('Invalid API key (401).');
+        if(resp.status === 404) throw new Error('City not found (404).');
+        throw new Error('Network response not ok: ' + resp.status);
+      }
+      const data = await resp.json();
+      const name = data.name || city;
+      const temp = (data.main && data.main.temp !== undefined) ? data.main.temp : 'N/A';
+      const humidity = (data.main && data.main.humidity !== undefined) ? data.main.humidity : 'N/A';
+      const condition = (data.weather && data.weather[0] && data.weather[0].main) ? data.weather[0].main : 'N/A';
+      showResult(name, temp, humidity, condition);
+    }catch(err){
+      showError(err.message || 'Unknown error');
+    }
+  }
+
+  getBtn.addEventListener('click', function(e){
+    e.preventDefault();
+    const city = cityInput.value.trim();
+    if(!city){
+      showError('Please enter a city name.');
+      return;
+    }
+    showLoading();
+    fetchWeather(city);
+  });
+
+  // allow Enter key to trigger search
+  cityInput.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); getBtn.click(); }
+  });
+
+})();
+</script>
+
+</body>
+</html>
